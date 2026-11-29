@@ -205,9 +205,17 @@ class AgentClient:
 
         elif agent_id == "degen":
             # intelligent-trading-agent-degen
-            # Chiavi: total_value, balance, usdc_balance, positions
+            # Chiavi: total_value, balance, usdc_balance, tokens_value_usd, positions
             bal = float(raw.get("usdc_balance", 0.0) or raw.get("balance", 0.0) or 0.0)
-            tot = float(raw.get("total_value", 0.0) or raw.get("balance", 0.0) or bal)
+            is_paper = meta.get("mode") == "paper" or bool(raw.get("paper_trading"))
+            if is_paper and raw.get("tokens_value_usd") is not None and raw.get("usdc_balance") is not None:
+                tot = float(raw.get("usdc_balance") or 0.0) + float(raw.get("tokens_value_usd") or 0.0)
+            else:
+                tot = float(raw.get("total_value", 0.0) or raw.get("balance", 0.0) or bal)
+                if is_paper and raw.get("eth_balance") is not None:
+                    eth_px = float(wallet_info.get("eth_usd") or 0.0)
+                    if eth_px > 0 and tot > eth_px:
+                        tot -= eth_px
             res["balance_usd"] = bal
             res["equity_usd"] = tot
             pos = raw.get("positions", [])

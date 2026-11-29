@@ -28,3 +28,30 @@ def test_pnl_ignores_zero_baseline_and_transfers(tmp_path, monkeypatch):
     res = db_utils.get_agents_historical_pnl()["dca"]
     assert res["pnl_usd"] == 5.0
     assert res["pnl_pct"] == 5.0  # 5 / (50 + 50)
+
+
+def test_quant_score_handles_missing_pnl_baseline(monkeypatch):
+    # pnl_pct None = no valid baseline yet (N/A): must not crash the AI strategist
+    import ai_strategist
+    monkeypatch.setattr(db_utils, "get_agents_historical_pnl",
+                        lambda: {"dca": {"pnl_usd": 0.0, "pnl_pct": None}})
+    res = ai_strategist.AiStrategist().evaluate_performances_quantitatively(
+        {"dca": {"online": True, "equity_usd": 100.0}}, "BALANCED")
+    assert "dca" in str(res)
+
+
+def test_pnl_includes_cycle1_simulated_transfer_logged_before_snapshot1(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "SQLITE_DB_PATH", str(tmp_path / "t.db"))
+    db_utils.init_db()
+
+    # Cycle 1: Step 7 logs +3500 SIMULATED before Step 8 saves Snapshot #1 (pre-rebalance equity=2500)
+    db_utils.log_operation("REBALANCE_FUND", 3500.0, "USDC", "master_treasury", "dca", status="SIMULATED")
+    _snap("dca", 2500.0)
+    # Cycle 2: equity now reflects the +3500 transfer minus -77.68 market drawdown
+    _snap("dca", 5922.32)
+
+    res = db_utils.get_agents_historical_pnl()["dca"]
+    assert res["net_flows_usd"] == 3500.0
+    assert res["pnl_usd"] == -77.68
+    assert res["pnl_pct"] == -1.29
+    assert res["snapshots_count"] == 2
